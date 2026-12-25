@@ -591,7 +591,7 @@
 
 
   <!-- Feedback 1.1 ฟีเจอร์เสริม #3 — Reusable Confirm Modal Engine (ใช้แทน confirm()/alert() ทุกจุดของ Carton/Job lifecycle) -->
-  <div class="confirm-modal-overlay" id="confirm-modal" style="display:none;">
+  <div class="confirm-modal-overlay" id="confirm-modal" style="display:none; z-index:260;">
     <div class="confirm-modal-box">
       <div class="confirm-modal-title" id="confirm-modal-title"></div>
       <div class="confirm-modal-message" id="confirm-modal-message"></div>
@@ -603,20 +603,45 @@
     </div>
   </div>
 
-  <!-- INLINE EDIT MODAL (Reopen Carton) -->
-  <div class="confirm-modal-overlay" id="inline-edit-modal" style="display:none;">
+  <!-- INLINE EDIT MODAL (Edit / Rename / Delete Carton) -->
+  <div class="confirm-modal-overlay edit-modal-overlay" id="inline-edit-modal" style="display:none; z-index:220;">
     <div class="confirm-modal-box edit-modal-box">
-      <div class="confirm-modal-title">✏️ แก้ไขรายการ: <span id="inline-edit-label">-</span></div>
-      
-      <label>เพิ่มรายการ (สแกน/พิมพ์ Barcode แล้ว Enter)</label>
-      <input type="text" id="inline-edit-barcode" placeholder="สแกนหรือพิมพ์ Barcode...">
-      <div class="hint" style="margin-bottom:8px;">ปัดซ้ายเพื่อลบรายการ</div>
-      
-      <div class="scan-list" id="inline-edit-items-list" style="max-height: 250px; overflow-y: auto;"></div>
-      
-      <div class="btn-row" style="margin-top:16px;">
-        <button class="btn ghost" id="btn-inline-edit-cancel">ยกเลิก</button>
-        <button class="btn success" id="btn-inline-edit-save">💾 บันทึก</button>
+      <div class="sheet-handle"></div>
+      <div class="edit-modal-header">
+        <div>
+          <div class="confirm-modal-title" style="margin-bottom:2px;">✏️ แก้ไข Carton: <span id="inline-edit-label">-</span></div>
+          <div class="hint" style="margin:0;">แก้ชื่อกล่อง เพิ่ม/ปรับจำนวนสินค้า หรือลบรายการได้</div>
+        </div>
+        <button type="button" class="icon-btn" id="btn-inline-edit-close" title="ปิด">✕</button>
+      </div>
+
+      <div class="edit-modal-body">
+        <div class="field" style="margin-bottom:12px;">
+          <label for="inline-edit-carton-no">ชื่อ / เลข Carton</label>
+          <input type="text" id="inline-edit-carton-no" placeholder="ระบุชื่อหรือเลข Carton..." autocomplete="off">
+        </div>
+
+        <div class="field" style="margin-bottom:10px;">
+          <label for="inline-edit-barcode">เพิ่มสินค้า (สแกน/พิมพ์ Barcode แล้วกดเพิ่มหรือ Enter)</label>
+          <div class="edit-add-row">
+            <input type="text" id="inline-edit-barcode" placeholder="สแกนหรือพิมพ์ Barcode..." autocomplete="off">
+            <button type="button" class="btn primary small" id="btn-inline-edit-add">+ เพิ่ม</button>
+          </div>
+        </div>
+
+        <div class="edit-items-header">
+          <span>รายการสินค้าในกล่อง (<b id="inline-edit-summary">0 SKU / 0 Qty</b>)</span>
+        </div>
+        <div class="edit-items-list" id="inline-edit-items-list"></div>
+
+        <button type="button" class="btn danger-soft" id="btn-inline-edit-delete-carton" style="width:100%; margin-top:12px;">
+          🗑️ ลบ Carton นี้ทั้งกล่อง
+        </button>
+      </div>
+
+      <div class="edit-modal-footer">
+        <button type="button" class="btn ghost" id="btn-inline-edit-cancel">ยกเลิก</button>
+        <button type="button" class="btn success" id="btn-inline-edit-save">👁️ ดูตัวอย่าง &amp; บันทึก</button>
       </div>
     </div>
   </div>

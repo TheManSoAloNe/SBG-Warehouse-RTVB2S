@@ -943,7 +943,10 @@
       titleEl.textContent = opts.title || '';
       msgEl.innerHTML = escapeHtml(opts.message || '').replace(/\n/g, '<br>');
 
-      if (opts.listItems && opts.listItems.length) {
+      if (opts.htmlListItems && opts.htmlListItems.length) {
+        listEl.style.display = 'block';
+        listEl.innerHTML = opts.htmlListItems.map((li) => '<div class="cm-diff-item ' + (li.cls || '') + '">' + li.html + '</div>').join('');
+      } else if (opts.listItems && opts.listItems.length) {
         listEl.style.display = 'block';
         listEl.innerHTML = opts.listItems.map((li) => '<div class="cm-list-item">' + escapeHtml(li) + '</div>').join('');
       } else {
@@ -1321,26 +1324,25 @@
       const isMe = state.currentUser && c.userId === state.currentUser.id;
       const isDraft = (c.status || CARTON_STATUS.CLOSED) === CARTON_STATUS.DRAFT;
       const isClosed = !isDraft;
-      const closedAtMs = isClosed ? toMillis(c.closedAt || c.createdAt) : 0;
-      const isRecent = isClosed && (Date.now() - closedAtMs) < 7 * 24 * 60 * 60 * 1000;
+      const jobActive = !state.currentJob || state.currentJob.status !== 'closed';
       
       const editedBadge = c.lastReopenEditAt 
         ? `<span class="qty-badge" title="แก้ไขล่าสุดโดย ${escapeHtml(c.lastReopenEditBy || '?')} เมื่อ ${formatTime(c.lastReopenEditAt)}">✏️ แก้ไขแล้ว</span>` 
         : '';
         
-      const editBtn = isRecent 
-        ? `<button class="btn small ghost btn-inline-edit" data-carton-id="${escapeHtml(c.id)}" style="margin-left: 8px;">✏️ แก้ไข</button>` 
+      const editBtn = jobActive
+        ? `<button class="btn small ghost btn-inline-edit" data-carton-id="${escapeHtml(c.id)}">✏️ แก้ไข</button>` 
         : '';
 
       return `
         <div class="scan-row ${isMe ? 'by-me' : ''} ${isDraft ? 'draft-row' : ''}" data-carton-id="${escapeHtml(c.id)}" data-status="${isDraft ? 'draft' : 'closed'}">
-          <div style="flex:1;">
+          <div style="flex:1; min-width:0;">
             <div class="barcode">${escapeHtml(c.cartonNo)} ${isDraft ? '<span class="status-pill draft">📝 Draft</span>' : ''}</div>
             <div class="meta">${escapeHtml(c.userName)}${isMe ? ' (คุณ)' : ''} · ${c.totalSku || 0} SKU / ${c.totalQty || 0} Qty</div>
           </div>
-          <div style="display: flex; align-items: center;">
+          <div class="carton-row-meta">
             ${editedBadge}
-            <span class="qty-badge" style="margin-left: 6px;">${formatTime(isClosed ? (c.closedAt || c.createdAt) : c.createdAt)}</span>
+            <span class="qty-badge">${formatTime(isClosed ? (c.closedAt || c.createdAt) : c.createdAt)}</span>
             ${editBtn}
           </div>
         </div>
@@ -1470,26 +1472,25 @@
       const isMe = state.currentUser && c.userId === state.currentUser.id;
       const isDraft = (c.status || CARTON_STATUS.CLOSED) === CARTON_STATUS.DRAFT;
       const isClosed = !isDraft;
-      const closedAtMs = isClosed ? toMillis(c.closedAt || c.createdAt) : 0;
-      const isRecent = isClosed && (Date.now() - closedAtMs) < 7 * 24 * 60 * 60 * 1000;
+      const jobActive = !state.currentJob || state.currentJob.status !== 'closed';
       
       const editedBadge = c.lastReopenEditAt 
         ? `<span class="qty-badge" title="แก้ไขล่าสุดโดย ${escapeHtml(c.lastReopenEditBy || '?')} เมื่อ ${formatTime(c.lastReopenEditAt)}">✏️ แก้ไขแล้ว</span>` 
         : '';
         
-      const editBtn = isRecent 
-        ? `<button class="btn small ghost btn-inline-edit" data-carton-id="${escapeHtml(c.id)}" style="margin-left: 8px;">✏️ แก้ไข</button>` 
+      const editBtn = jobActive
+        ? `<button class="btn small ghost btn-inline-edit" data-carton-id="${escapeHtml(c.id)}">✏️ แก้ไข</button>` 
         : '';
 
       return `
         <div class="scan-row ${isMe ? 'by-me' : ''} ${isDraft ? 'draft-row' : ''}" data-carton-id="${escapeHtml(c.id)}" data-status="${isDraft ? 'draft' : 'closed'}">
-          <div style="flex:1;">
+          <div style="flex:1; min-width:0;">
             <div class="barcode">${escapeHtml(c.cartonNo)} ${isDraft ? '<span class="status-pill draft">📝 Draft</span>' : ''}</div>
             <div class="meta">${escapeHtml(c.userName)}${isMe ? ' (คุณ)' : ''} · ${c.totalSku || 0} SKU / ${c.totalQty || 0} Qty</div>
           </div>
-          <div style="display: flex; align-items: center;">
+          <div class="carton-row-meta">
             ${editedBadge}
-            <span class="qty-badge" style="margin-left: 6px;">${formatTime(isClosed ? (c.closedAt || c.createdAt) : c.createdAt)}</span>
+            <span class="qty-badge">${formatTime(isClosed ? (c.closedAt || c.createdAt) : c.createdAt)}</span>
             ${editBtn}
           </div>
         </div>
@@ -2654,13 +2655,49 @@
 
   /* ----------------------------------------------------------------------
      12f. EXPORT REPORT TO EXCEL (.xlsx)
+     ใช้ aoa_to_sheet + บังคับคอลัมน์รหัสเป็น Text ('@') เพื่อกันคอลัมน์สลับ / เลข 0 หาย / E+12
   ---------------------------------------------------------------------- */
+  function resolveItemMeta(item) {
+    const barcode = String(item && item.barcode != null ? item.barcode : '').trim();
+    const master = (barcode && state.barcodeMaster && state.barcodeMaster[barcode]) ? state.barcodeMaster[barcode] : {};
+    const name = String((item && item.name) || master.name || '').trim();
+    const sku = String((item && item.sku) || master.sku || '').trim();
+    return { barcode, name, sku };
+  }
+
+  function buildSheetFromRows(headers, rows, textColIndices, colWidths) {
+    const aoa = [headers, ...rows];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const textCols = new Set(textColIndices || []);
+    for (let r = 1; r < aoa.length; r++) {
+      textCols.forEach((c) => {
+        const ref = XLSX.utils.encode_cell({ r, c });
+        const raw = aoa[r][c];
+        const str = raw === undefined || raw === null ? '' : String(raw);
+        ws[ref] = { t: 's', v: str, z: '@' };
+      });
+    }
+    if (colWidths && colWidths.length) {
+      ws['!cols'] = colWidths.map((wch) => ({ wch }));
+    } else {
+      ws['!cols'] = headers.map((h, c) => {
+        let maxLen = String(h || '').length;
+        for (let r = 0; r < rows.length; r++) {
+          const val = rows[r][c] == null ? '' : String(rows[r][c]);
+          if (val.length > maxLen) maxLen = val.length;
+        }
+        return { wch: Math.min(Math.max(maxLen + 4, 12), 48) };
+      });
+    }
+    return ws;
+  }
+
   function exportReportToExcel() {
     if (typeof XLSX === 'undefined') {
       toast('ไม่สามารถโหลดไลบรารี Excel ได้ (ต้องมีอินเทอร์เน็ต)', 'error');
       return;
     }
-    if (!reportDetails.length) {
+    if (!reportDetails.length && state.reportMode !== 'stocktake') {
       toast('ไม่มีข้อมูลให้ Export', 'error');
       return;
     }
@@ -2668,14 +2705,21 @@
     reportCartons.forEach((c) => { cartonById[c.id] = c; });
     const filter = (state.reportFilter || '').trim();
     const wb = XLSX.utils.book_new();
+    const mode = state.reportMode || 'summary';
 
-    if (state.reportMode === 'summary') {
+    if (mode === 'summary') {
       const groups = {};
       reportDetails.forEach((d) => {
-        if (!groups[d.barcode]) groups[d.barcode] = { barcode: d.barcode, sku: d.sku, name: d.name || '', totalQty: 0, cartonMap: {} };
-        const g = groups[d.barcode];
-        g.totalQty += (d.qty || 0);
-        g.cartonMap[d.cartonId] = (g.cartonMap[d.cartonId] || 0) + (d.qty || 0);
+        const meta = resolveItemMeta(d);
+        if (!meta.barcode) return;
+        if (!groups[meta.barcode]) {
+          groups[meta.barcode] = { barcode: meta.barcode, sku: meta.sku, name: meta.name, totalQty: 0, cartonMap: {} };
+        }
+        const g = groups[meta.barcode];
+        if (!g.name && meta.name) g.name = meta.name;
+        if (!g.sku && meta.sku) g.sku = meta.sku;
+        g.totalQty += Number(d.qty || 0);
+        g.cartonMap[d.cartonId] = (g.cartonMap[d.cartonId] || 0) + Number(d.qty || 0);
       });
       let rows = Object.values(groups);
       if (filter) {
@@ -2689,43 +2733,105 @@
         return a.barcode.localeCompare(b.barcode);
       });
 
-      const sheetData = rows.map((g) => ({
-        'Barcode': g.barcode,
-        'ชื่อสินค้า': g.name || '',
-        'SKU': g.sku || '',
-        'จำนวนชิ้นรวม': g.totalQty,
-        'จำนวน Carton': Object.keys(g.cartonMap).length,
-        'อยู่ใน Carton': Object.entries(g.cartonMap).map(([cid, qty]) => (cartonById[cid] ? cartonById[cid].cartonNo : cid) + ' (x' + qty + ')').join(', '),
-      }));
-      const ws = XLSX.utils.json_to_sheet(sheetData);
+      const headers = ['Barcode', 'ชื่อสินค้า', 'SKU', 'จำนวนชิ้นรวม', 'จำนวน Carton', 'อยู่ใน Carton'];
+      const aoaRows = rows.map((g) => [
+        g.barcode,
+        g.name || '',
+        g.sku || '',
+        g.totalQty,
+        Object.keys(g.cartonMap).length,
+        Object.entries(g.cartonMap)
+          .map(([cid, qty]) => (cartonById[cid] ? cartonById[cid].cartonNo : cid) + ' (x' + qty + ')')
+          .join(', '),
+      ]);
+      const ws = buildSheetFromRows(headers, aoaRows, [0, 1, 2, 5], [20, 38, 18, 14, 14, 34]);
       XLSX.utils.book_append_sheet(wb, ws, 'Summary');
+    } else if (mode === 'performance') {
+      const byUser = {};
+      reportCartons.forEach((c) => {
+        if (!byUser[c.userId]) byUser[c.userId] = { userName: c.userName || '-', cartons: 0, qty: 0, skuSet: new Set(), lastMs: 0 };
+        byUser[c.userId].cartons += 1;
+        byUser[c.userId].qty += Number(c.totalQty || 0);
+        const ms = toMillis(c.closedAt || c.createdAt);
+        if (ms > byUser[c.userId].lastMs) byUser[c.userId].lastMs = ms;
+      });
+      reportDetails.forEach((d) => {
+        const carton = cartonById[d.cartonId];
+        if (!carton) return;
+        if (!byUser[carton.userId]) byUser[carton.userId] = { userName: carton.userName || '-', cartons: 0, qty: 0, skuSet: new Set(), lastMs: 0 };
+        byUser[carton.userId].skuSet.add(String(d.barcode || '').trim());
+      });
+      let rows = Object.values(byUser);
+      if (filter) rows = rows.filter((r) => matchFilter(r.userName, filter));
+      rows.sort((a, b) => b.qty - a.qty);
+      const headers = ['ผู้ใช้งาน', 'จำนวน Carton', 'SKU รวม', 'Qty รวม', 'สแกนครั้งล่าสุด'];
+      const aoaRows = rows.map((r) => [
+        r.userName,
+        r.cartons,
+        r.skuSet.size,
+        r.qty,
+        r.lastMs ? formatDate(new Date(r.lastMs)) : '-',
+      ]);
+      const ws = buildSheetFromRows(headers, aoaRows, [0, 4], [22, 15, 12, 12, 22]);
+      XLSX.utils.book_append_sheet(wb, ws, 'Performance');
+    } else if (mode === 'stocktake') {
+      const actualByBarcode = {};
+      reportDetails.forEach((d) => {
+        const bc = String(d.barcode || '').trim();
+        if (!bc) return;
+        actualByBarcode[bc] = (actualByBarcode[bc] || 0) + Number(d.qty || 0);
+      });
+      let entries = Object.entries(state.barcodeMaster || {}).filter(([, m]) => m.expectedQty !== null && m.expectedQty !== undefined);
+      if (!entries.length) {
+        toast('ยังไม่มีข้อมูล "จำนวนที่ควรมี" ใน Barcode Master', 'error');
+        return;
+      }
+      if (filter) {
+        entries = entries.filter(([barcode, m]) => matchFilter(barcode, filter) || matchFilter(m.name, filter) || matchFilter(m.sku, filter));
+      }
+      const rows = entries.map(([barcode, m]) => {
+        const actual = actualByBarcode[barcode] || 0;
+        const expected = Number(m.expectedQty || 0);
+        return { barcode, name: m.name || '', sku: m.sku || '', expected, actual, diff: actual - expected };
+      });
+      rows.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+      const headers = ['Barcode', 'ชื่อสินค้า', 'SKU', 'จำนวนที่ควรมี', 'นับได้จริง', 'ส่วนต่าง'];
+      const aoaRows = rows.map((r) => [r.barcode, r.name, r.sku, r.expected, r.actual, r.diff]);
+      const ws = buildSheetFromRows(headers, aoaRows, [0, 1, 2], [20, 38, 18, 15, 14, 14]);
+      XLSX.utils.book_append_sheet(wb, ws, 'Stocktake');
     } else {
-      const sheetData = [];
+      const aoaRows = [];
       reportCartons.forEach((c) => {
         const items = reportDetails.filter((d) => d.cartonId === c.id);
         items.forEach((it) => {
+          const meta = resolveItemMeta(it);
           if (filter) {
             const match = matchFilter(c.cartonNo, filter) || matchFilter(c.userName, filter) ||
-              matchFilter(it.barcode, filter) || matchFilter(it.sku, filter) || matchFilter(it.name, filter);
+              matchFilter(meta.barcode, filter) || matchFilter(meta.sku, filter) || matchFilter(meta.name, filter);
             if (!match) return;
           }
-          sheetData.push({
-            'Carton No.': c.cartonNo,
-            'สแกนโดย': c.userName,
-            'วันที่': formatDate(c.createdAt),
-            'Barcode': it.barcode,
-            'ชื่อสินค้า': it.name || '',
-            'SKU': it.sku || '',
-            'Qty': it.qty,
-          });
+          aoaRows.push([
+            String(c.cartonNo || ''),
+            String(c.userName || ''),
+            formatDate(c.createdAt),
+            meta.barcode,
+            meta.name,
+            meta.sku,
+            Number(it.qty || 0),
+          ]);
         });
       });
-      const ws = XLSX.utils.json_to_sheet(sheetData);
+      if (!aoaRows.length) {
+        toast('ไม่มีรายการที่ตรงกับเงื่อนไขให้ Export', 'error');
+        return;
+      }
+      const headers = ['Carton No.', 'สแกนโดย', 'วันที่', 'Barcode', 'ชื่อสินค้า', 'SKU', 'Qty'];
+      const ws = buildSheetFromRows(headers, aoaRows, [0, 1, 2, 3, 4, 5], [20, 16, 20, 20, 38, 18, 10]);
       XLSX.utils.book_append_sheet(wb, ws, 'Details');
     }
 
     const jobLabel = (state.currentJob ? state.currentJob.name : 'report').replace(/[\\/:*?"<>|]/g, '_');
-    const fileName = 'SBG-Report-' + jobLabel + '-' + state.reportMode + '-' + new Date().toISOString().slice(0, 10) + '.xlsx';
+    const fileName = 'SBG-Report-' + jobLabel + '-' + mode + '-' + new Date().toISOString().slice(0, 10) + '.xlsx';
     XLSX.writeFile(wb, fileName);
     toast('Export ไฟล์ ' + fileName + ' สำเร็จ', 'success');
   }
@@ -2904,8 +3010,14 @@
     });
   }
 
-  function clearMasterData() {
-    if (!confirm('ล้างข้อมูล Master สินค้าทั้งหมดใช่หรือไม่?' + (state.mode === 'real' ? ' (จะล้างบน Firebase ที่ทุกคนใช้ร่วมกันด้วย)' : ''))) return;
+  async function clearMasterData() {
+    const confirmed = await showConfirmModal({
+      title: '🗑️ ยืนยันล้างข้อมูล Master ทั้งหมด',
+      message: 'ล้างข้อมูล Master สินค้าทั้งหมดใช่หรือไม่?' + (state.mode === 'real' ? '\n(จะล้างบน Firebase ที่ทุกคนใช้ร่วมกันด้วย)' : ''),
+      confirmText: 'ยืนยันล้างทั้งหมด',
+      danger: true,
+    });
+    if (!confirmed) return;
     state.barcodeMaster = {};
     state.masterUpdatedAt = null;
     localStorage.removeItem(LS_KEYS.MASTER_DATA);
@@ -3263,8 +3375,16 @@
     toast('บันทึกสินค้า "' + (name || barcode) + '" สำเร็จ', 'success');
   }
 
-  function deleteMasterRow(barcode) {
-    if (!confirm('ลบสินค้า "' + barcode + '" ออกจากฐานข้อมูลใช่หรือไม่?')) return;
+  async function deleteMasterRow(barcode) {
+    const info = state.barcodeMaster[barcode] || {};
+    const label = info.name ? (info.name + ' (' + barcode + ')') : barcode;
+    const confirmed = await showConfirmModal({
+      title: '🗑️ ยืนยันลบสินค้า',
+      message: 'ต้องการลบสินค้า "' + label + '" ออกจากฐานข้อมูล Master ใช่หรือไม่?',
+      confirmText: 'ยืนยันลบ',
+      danger: true,
+    });
+    if (!confirmed) return;
     delete state.barcodeMaster[barcode];
     state.masterUpdatedAt = Date.now();
     localStorage.setItem(LS_KEYS.MASTER_DATA, JSON.stringify(state.barcodeMaster));
@@ -3580,27 +3700,40 @@
   }
 
   /* ----------------------------------------------------------------------
-     13i. INLINE EDIT MODAL (Reopen Carton)
+     13i. INLINE EDIT MODAL (Edit / Rename / Delete Carton + Preview Modal)
   ---------------------------------------------------------------------- */
   async function initInlineEditCarton(carton) {
-    const confirmed = await showConfirmModal({
-      title: '🔓 ยืนยันเข้าแก้ไข Carton',
-      message: `คุณกำลังจะแก้ไข Carton "${carton.cartonNo}"\n\nการเปลี่ยนแปลงจะถูกบันทึกลงใน Audit Log พร้อมชื่อของคุณ`,
-      confirmText: 'ยืนยันแก้ไข',
-    });
-    if (!confirmed) return;
+    if (!carton) return;
+    if (state.currentJob && state.currentJob.status === 'closed') {
+      toast('ชื่องานนี้ปิดไปแล้ว ไม่สามารถแก้ไข Carton ได้', 'error');
+      return;
+    }
 
     try {
-      const allDetails = await DB.getAll(COLLECTIONS.CARTON_DETAILS);
-      const items = allDetails
-        .filter((d) => d.cartonId === carton.id)
-        .map((d) => ({ barcode: d.barcode, name: d.name || '', sku: d.sku || '', qty: d.qty || 0 }));
+      const isDraft = (carton.status || CARTON_STATUS.CLOSED) === CARTON_STATUS.DRAFT;
+      let items = [];
+      if (isDraft && Array.isArray(carton.draftItems) && carton.draftItems.length) {
+        items = carton.draftItems.map((d) => {
+          const meta = resolveItemMeta(d);
+          return { barcode: meta.barcode, name: meta.name, sku: meta.sku, qty: Number(d.qty || 1) };
+        });
+      } else {
+        const allDetails = await DB.getAll(COLLECTIONS.CARTON_DETAILS);
+        items = allDetails
+          .filter((d) => d.cartonId === carton.id)
+          .map((d) => {
+            const meta = resolveItemMeta(d);
+            return { barcode: meta.barcode, name: meta.name, sku: meta.sku, qty: Number(d.qty || 1) };
+          });
+      }
 
       state.reopenEditingCarton = carton;
       state.reopenEditItems = JSON.parse(JSON.stringify(items));
       state.reopenEditItemsOriginal = JSON.parse(JSON.stringify(items));
 
       document.getElementById('inline-edit-label').textContent = carton.cartonNo;
+      const cartonNoInput = document.getElementById('inline-edit-carton-no');
+      if (cartonNoInput) cartonNoInput.value = carton.cartonNo || '';
       document.getElementById('inline-edit-barcode').value = '';
       document.getElementById('inline-edit-modal').style.display = 'flex';
       renderInlineEditItemsList();
@@ -3612,78 +3745,61 @@
 
   function renderInlineEditItemsList() {
     const list = document.getElementById('inline-edit-items-list');
+    const summaryEl = document.getElementById('inline-edit-summary');
+    const totalSku = state.reopenEditItems.length;
+    const totalQty = state.reopenEditItems.reduce((s, x) => s + Number(x.qty || 0), 0);
+    if (summaryEl) summaryEl.textContent = totalSku + ' SKU / ' + totalQty + ' Qty';
+
     if (!list) return;
     if (!state.reopenEditItems.length) {
-      list.innerHTML = '<div class="empty-state"><div class="emoji">📭</div>ไม่มีรายการ</div>';
+      list.innerHTML = '<div class="edit-empty-warning">⚠️ ไม่มีสินค้าในกล่องนี้ — ระบบจะป้องกันไม่ให้บันทึกว่างเปล่า<br>หากต้องการลบทั้งกล่อง ให้กดปุ่ม <b>"🗑️ ลบ Carton นี้ทั้งกล่อง"</b> ด้านล่าง</div>';
       return;
     }
+
     list.innerHTML = state.reopenEditItems.map((s, idx) => `
-      <div class="scan-row by-me swipeable" data-idx="${idx}">
-        <div class="swipe-content" style="display:flex; width:100%; justify-content:space-between; align-items:center;">
-          <div>
-            <div class="barcode">${escapeHtml(s.barcode)}</div>
-            ${s.name ? `<span class="prod-name-tag">${escapeHtml(s.name)}</span>` : ''}
-          </div>
-          <div class="scan-row-actions">
-            <button class="row-action-btn" data-action="dec">−</button>
-            <span class="qty-badge">Qty ${s.qty}</span>
-            <button class="row-action-btn" data-action="inc">+</button>
-          </div>
+      <div class="edit-item-card" data-idx="${idx}">
+        <div class="edit-item-info">
+          <div class="edit-item-barcode">${escapeHtml(s.barcode)}</div>
+          <div class="edit-item-name">${escapeHtml(s.name || s.barcode)}</div>
+          ${s.sku ? `<div class="edit-item-sku">SKU: ${escapeHtml(s.sku)}</div>` : ''}
         </div>
-        <div class="swipe-delete-bg">🗑️ ลบ</div>
+        <div class="edit-item-controls">
+          <div class="edit-qty-group">
+            <button type="button" class="edit-qty-btn" data-action="dec" aria-label="ลดจำนวน">−</button>
+            <span class="edit-qty-val">Qty ${s.qty}</span>
+            <button type="button" class="edit-qty-btn" data-action="inc" aria-label="เพิ่มจำนวน">+</button>
+          </div>
+          <button type="button" class="edit-del-btn" data-action="del" aria-label="ลบรายการ">🗑️ ลบ</button>
+        </div>
       </div>
     `).join('');
-    
-    list.querySelectorAll('.scan-row').forEach((row) => {
-      const idx = parseInt(row.dataset.idx, 10);
-      row.querySelector('[data-action="inc"]').addEventListener('click', (e) => {
+
+    list.querySelectorAll('.edit-item-card').forEach((card) => {
+      const idx = parseInt(card.dataset.idx, 10);
+      card.querySelector('[data-action="inc"]').addEventListener('click', (e) => {
         e.stopPropagation();
-        state.reopenEditItems[idx].qty += 1;
+        state.reopenEditItems[idx].qty = Number(state.reopenEditItems[idx].qty || 0) + 1;
         renderInlineEditItemsList();
       });
-      row.querySelector('[data-action="dec"]').addEventListener('click', (e) => {
+      card.querySelector('[data-action="dec"]').addEventListener('click', (e) => {
         e.stopPropagation();
-        state.reopenEditItems[idx].qty = Math.max(1, state.reopenEditItems[idx].qty - 1);
+        state.reopenEditItems[idx].qty = Math.max(1, Number(state.reopenEditItems[idx].qty || 1) - 1);
         renderInlineEditItemsList();
       });
-      attachSwipeToDeleteReopen(row, idx);
-    });
-  }
-
-  function attachSwipeToDeleteReopen(row, idx) {
-    let startX = 0, currentX = 0, dragging = false;
-    const THRESHOLD = -80;
-
-    row.addEventListener('touchstart', (e) => {
-      startX = e.touches[0].clientX;
-      dragging = true;
-      row.classList.add('swiping');
-    }, { passive: true });
-
-    row.addEventListener('touchmove', (e) => {
-      if (!dragging) return;
-      currentX = e.touches[0].clientX - startX;
-      if (currentX > 0) currentX = 0; 
-      row.style.transform = `translateX(${currentX}px)`;
-      row.classList.toggle('swipe-delete-hint', currentX < THRESHOLD);
-    }, { passive: true });
-
-    row.addEventListener('touchend', () => {
-      if (!dragging) return;
-      dragging = false;
-      row.classList.remove('swiping');
-      if (currentX < THRESHOLD) {
-        row.style.transform = 'translateX(-100%)';
-        row.style.opacity = '0';
-        setTimeout(() => {
-          state.reopenEditItems.splice(idx, 1);
-          renderInlineEditItemsList();
-        }, 180);
-      } else {
-        row.style.transform = '';
-        row.classList.remove('swipe-delete-hint');
-      }
-      currentX = 0;
+      card.querySelector('[data-action="del"]').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const item = state.reopenEditItems[idx];
+        if (!item) return;
+        const confirmed = await showConfirmModal({
+          title: '🗑️ ยืนยันลบรายการสินค้า',
+          message: 'ต้องการลบ "' + (item.name || item.barcode) + '" (Qty ' + item.qty + ') ออกจาก Carton นี้ใช่หรือไม่?',
+          confirmText: 'ยืนยันลบ',
+          danger: true,
+        });
+        if (!confirmed) return;
+        state.reopenEditItems.splice(idx, 1);
+        renderInlineEditItemsList();
+      });
     });
   }
 
@@ -3700,7 +3816,7 @@
     }
     const existing = state.reopenEditItems.find((s) => s.barcode === barcode);
     if (existing) {
-      existing.qty += 1;
+      existing.qty = Number(existing.qty || 0) + 1;
     } else {
       state.reopenEditItems.push({ barcode, name: matched.name || '', sku: matched.sku || '', qty: 1 });
     }
@@ -3717,34 +3833,97 @@
   }
 
   function diffReopenItems(before, after) {
-    const beforeMap = {}; before.forEach((i) => { beforeMap[i.barcode] = i.qty; });
-    const afterMap = {}; after.forEach((i) => { afterMap[i.barcode] = i.qty; });
-    const diffs = [];
+    const beforeMap = {};
+    before.forEach((i) => { beforeMap[i.barcode] = i; });
+    const afterMap = {};
+    after.forEach((i) => { afterMap[i.barcode] = i; });
+    const textDiffs = [];
+    const htmlDiffs = [];
     const allBarcodes = new Set([...Object.keys(beforeMap), ...Object.keys(afterMap)]);
     allBarcodes.forEach((bc) => {
       const b = beforeMap[bc], a = afterMap[bc];
-      if (b === undefined) diffs.push(bc + ': เพิ่มใหม่ (+' + a + ')');
-      else if (a === undefined) diffs.push(bc + ': ลบออก (เดิม ' + b + ')');
-      else if (a !== b) diffs.push(bc + ': ' + b + ' → ' + a);
+      const label = (a && a.name) || (b && b.name) || bc;
+      if (!b && a) {
+        textDiffs.push(bc + ': เพิ่มใหม่ (+' + a.qty + ')');
+        htmlDiffs.push({
+          cls: 'cm-diff-add',
+          html: '➕ <b>เพิ่มใหม่:</b> ' + escapeHtml(label) + ' <span class="hint">(' + escapeHtml(bc) + ')</span> × <b>' + a.qty + '</b>',
+        });
+      } else if (b && !a) {
+        textDiffs.push(bc + ': ลบออก (เดิม ' + b.qty + ')');
+        htmlDiffs.push({
+          cls: 'cm-diff-del',
+          html: '🗑️ <b>ลบออก:</b> ' + escapeHtml(label) + ' <span class="hint">(' + escapeHtml(bc) + ')</span> (เดิม ' + b.qty + ')',
+        });
+      } else if (Number(a.qty) !== Number(b.qty)) {
+        textDiffs.push(bc + ': ' + b.qty + ' → ' + a.qty);
+        htmlDiffs.push({
+          cls: 'cm-diff-mod',
+          html: '✏️ <b>แก้จำนวน:</b> ' + escapeHtml(label) + ' <span class="hint">(' + escapeHtml(bc) + ')</span>: ' + b.qty + ' → <b>' + a.qty + '</b>',
+        });
+      }
     });
-    return diffs;
+    return { textDiffs, htmlDiffs };
   }
 
   async function saveInlineEdit() {
     if (!state.reopenEditingCarton) return;
     const carton = state.reopenEditingCarton;
-    const diffs = diffReopenItems(state.reopenEditItemsOriginal, state.reopenEditItems);
-    if (!diffs.length) { 
-      toast('ไม่มีการเปลี่ยนแปลงใดๆ', 'info'); 
-      cancelInlineEdit();
-      return; 
+    const oldCartonNo = String(carton.cartonNo || '').trim();
+    const cartonNoInput = document.getElementById('inline-edit-carton-no');
+    const newCartonNo = cartonNoInput ? cartonNoInput.value.trim() : oldCartonNo;
+
+    if (!newCartonNo) {
+      toast('กรุณาระบุชื่อ / เลข Carton', 'error');
+      if (cartonNoInput) cartonNoInput.focus();
+      return;
     }
 
+    if (!state.reopenEditItems.length) {
+      toast('ไม่สามารถบันทึก Carton ว่างเปล่าได้ — หากต้องการลบทั้งกล่อง กรุณากดปุ่ม "ลบ Carton นี้ทั้งกล่อง"', 'error');
+      return;
+    }
+
+    const renamed = newCartonNo !== oldCartonNo;
+    if (renamed) {
+      const duplicate = (state.currentJobCartons || []).find(
+        (c) => c.id !== carton.id && String(c.cartonNo || '').trim().toLowerCase() === newCartonNo.toLowerCase()
+      );
+      if (duplicate) {
+        toast('มี Carton ชื่อ "' + newCartonNo + '" อยู่ในงานนี้แล้ว กรุณาใช้ชื่ออื่น', 'error');
+        if (cartonNoInput) cartonNoInput.focus();
+        return;
+      }
+    }
+
+    const { textDiffs, htmlDiffs } = diffReopenItems(state.reopenEditItemsOriginal, state.reopenEditItems);
+    const previewHtml = [];
+    const auditNotes = [];
+    if (renamed) {
+      previewHtml.push({
+        cls: 'cm-diff-rename',
+        html: '🏷️ <b>เปลี่ยนชื่อ Carton:</b> ' + escapeHtml(oldCartonNo) + ' → <b>' + escapeHtml(newCartonNo) + '</b>',
+      });
+      auditNotes.push('เปลี่ยนชื่อ: ' + oldCartonNo + ' → ' + newCartonNo);
+    }
+    previewHtml.push(...htmlDiffs);
+    auditNotes.push(...textDiffs);
+
+    if (!previewHtml.length) {
+      toast('ไม่มีการเปลี่ยนแปลงใดๆ', 'info');
+      cancelInlineEdit();
+      return;
+    }
+
+    const totalSku = state.reopenEditItems.length;
+    const totalQty = state.reopenEditItems.reduce((s, x) => s + Number(x.qty || 0), 0);
+
     const confirmed = await showConfirmModal({
-      title: '💾 ยืนยันการเปลี่ยนแปลง',
-      message: 'รายละเอียดการแก้ไขของ Carton "' + carton.cartonNo + '":',
-      listItems: diffs,
-      confirmText: 'บันทึก',
+      title: '👁️ Preview ยืนยันการแก้ไข Carton',
+      message: 'ตรวจสอบความเปลี่ยนแปลงก่อนกดยืนยันบันทึก (หลังบันทึก: ' + totalSku + ' SKU / ' + totalQty + ' Qty)',
+      htmlListItems: previewHtml,
+      confirmText: '✅ ยืนยันบันทึก',
+      cancelText: 'ย้อนกลับแก้ไข',
       danger: false,
     });
     if (!confirmed) return;
@@ -3753,33 +3932,47 @@
     btn.disabled = true;
     btn.textContent = 'กำลังบันทึก...';
     try {
-      const allDetails = await DB.getAll(COLLECTIONS.CARTON_DETAILS);
-      const oldDetailIds = allDetails.filter((d) => d.cartonId === carton.id).map((d) => d.id);
-      if (oldDetailIds.length) await DB.deleteBatch(COLLECTIONS.CARTON_DETAILS, oldDetailIds);
+      const isDraft = (carton.status || CARTON_STATUS.CLOSED) === CARTON_STATUS.DRAFT;
+      if (isDraft) {
+        await DB.update(COLLECTIONS.CARTONS, carton.id, {
+          cartonNo: newCartonNo,
+          totalSku,
+          totalQty,
+          draftItems: state.reopenEditItems.map((s) => ({
+            barcode: s.barcode,
+            sku: s.sku || '',
+            name: s.name || '',
+            qty: Number(s.qty || 1),
+          })),
+          lastReopenEditAt: nowValue(),
+          lastReopenEditBy: state.currentUser ? state.currentUser.name : '-',
+        });
+      } else {
+        const allDetails = await DB.getAll(COLLECTIONS.CARTON_DETAILS);
+        const oldDetailIds = allDetails.filter((d) => d.cartonId === carton.id).map((d) => d.id);
+        if (oldDetailIds.length) await DB.deleteBatch(COLLECTIONS.CARTON_DETAILS, oldDetailIds);
 
-      const newDetails = state.reopenEditItems.map((s) => ({
-        cartonId: carton.id,
-        ชื่องานId: carton['ชื่องานId'],
-        sku: s.sku,
-        name: s.name || '',
-        barcode: s.barcode,
-        qty: s.qty,
-        createdAt: nowValue(),
-      }));
-      if (newDetails.length) await DB.addBatch(COLLECTIONS.CARTON_DETAILS, newDetails);
+        const newDetails = state.reopenEditItems.map((s) => ({
+          cartonId: carton.id,
+          ชื่องานId: carton['ชื่องานId'],
+          sku: s.sku || '',
+          name: s.name || '',
+          barcode: s.barcode,
+          qty: Number(s.qty || 1),
+          createdAt: nowValue(),
+        }));
+        if (newDetails.length) await DB.addBatch(COLLECTIONS.CARTON_DETAILS, newDetails);
 
-      const totalSku = state.reopenEditItems.length;
-      const totalQty = state.reopenEditItems.reduce((s, x) => s + x.qty, 0);
-      
-      const patch = {
-        totalSku, totalQty,
-        lastReopenEditAt: nowValue(),
-        lastReopenEditBy: state.currentUser ? state.currentUser.name : '-',
-      };
-      await DB.update(COLLECTIONS.CARTONS, carton.id, patch);
+        await DB.update(COLLECTIONS.CARTONS, carton.id, {
+          cartonNo: newCartonNo,
+          totalSku,
+          totalQty,
+          lastReopenEditAt: nowValue(),
+          lastReopenEditBy: state.currentUser ? state.currentUser.name : '-',
+        });
+      }
 
-      writeAuditLog('CARTON_REOPEN_EDIT', 'แก้ไข Carton ' + carton.cartonNo + '\\n' + diffs.join(', '));
-
+      writeAuditLog('CARTON_EDIT', 'แก้ไข Carton ' + (renamed ? (oldCartonNo + ' → ' + newCartonNo) : newCartonNo) + '\n' + auditNotes.join(', '));
       toast('บันทึกการแก้ไขสำเร็จ', 'success');
       cancelInlineEdit();
     } catch (err) {
@@ -3787,7 +3980,57 @@
       toast('บันทึกไม่สำเร็จ: ' + err.message, 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = '💾 บันทึก';
+      btn.textContent = '👁️ ดูตัวอย่าง & บันทึก';
+    }
+  }
+
+  async function deleteEntireCarton() {
+    if (!state.reopenEditingCarton) return;
+    const carton = state.reopenEditingCarton;
+    const totalSku = state.reopenEditItemsOriginal.length;
+    const totalQty = state.reopenEditItemsOriginal.reduce((s, x) => s + Number(x.qty || 0), 0);
+    const htmlItems = [
+      {
+        cls: 'cm-diff-del',
+        html: '📦 <b>Carton:</b> ' + escapeHtml(carton.cartonNo) + ' (' + totalSku + ' SKU / ' + totalQty + ' Qty)',
+      },
+      ...state.reopenEditItemsOriginal.slice(0, 12).map((it) => ({
+        cls: 'cm-diff-mod',
+        html: '• ' + escapeHtml(it.name || it.barcode) + ' × <b>' + it.qty + '</b>',
+      })),
+    ];
+    if (state.reopenEditItemsOriginal.length > 12) {
+      htmlItems.push({ cls: 'cm-diff-mod', html: '… และอีก ' + (state.reopenEditItemsOriginal.length - 12) + ' รายการ' });
+    }
+
+    const confirmed = await showConfirmModal({
+      title: '🗑️ Preview ยืนยันลบ Carton ทั้งกล่อง',
+      message: 'การลบจะลบข้อมูล Carton และรายการสินค้าทั้งหมดภายในอย่างถาวร (ไม่สามารถกู้คืนได้)',
+      htmlListItems: htmlItems,
+      confirmText: '🗑️ ยืนยันลบถาวร',
+      cancelText: 'ยกเลิก',
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    const delBtn = document.getElementById('btn-inline-edit-delete-carton');
+    delBtn.disabled = true;
+    delBtn.textContent = 'กำลังลบ...';
+    try {
+      const allDetails = await DB.getAll(COLLECTIONS.CARTON_DETAILS);
+      const oldDetailIds = allDetails.filter((d) => d.cartonId === carton.id).map((d) => d.id);
+      if (oldDetailIds.length) await DB.deleteBatch(COLLECTIONS.CARTON_DETAILS, oldDetailIds);
+      await DB.delete(COLLECTIONS.CARTONS, carton.id);
+
+      writeAuditLog('CARTON_DELETE', 'ลบ Carton ' + carton.cartonNo + ' (' + totalSku + ' SKU / ' + totalQty + ' Qty)');
+      toast('ลบ Carton "' + carton.cartonNo + '" เรียบร้อยแล้ว', 'info');
+      cancelInlineEdit();
+    } catch (err) {
+      console.error(err);
+      toast('ลบไม่สำเร็จ: ' + err.message, 'error');
+    } finally {
+      delBtn.disabled = false;
+      delBtn.textContent = '🗑️ ลบ Carton นี้ทั้งกล่อง';
     }
   }
 
@@ -3957,8 +4200,14 @@
 
     // Inline Edit Carton
     document.getElementById('inline-edit-barcode').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') inlineEditAddBarcode();
+      if (e.key === 'Enter') { e.preventDefault(); inlineEditAddBarcode(); }
     });
+    const btnEditAdd = document.getElementById('btn-inline-edit-add');
+    if (btnEditAdd) btnEditAdd.addEventListener('click', inlineEditAddBarcode);
+    const btnEditClose = document.getElementById('btn-inline-edit-close');
+    if (btnEditClose) btnEditClose.addEventListener('click', cancelInlineEdit);
+    const btnEditDelCarton = document.getElementById('btn-inline-edit-delete-carton');
+    if (btnEditDelCarton) btnEditDelCarton.addEventListener('click', deleteEntireCarton);
     document.getElementById('btn-inline-edit-save').addEventListener('click', saveInlineEdit);
     document.getElementById('btn-inline-edit-cancel').addEventListener('click', cancelInlineEdit);
 
