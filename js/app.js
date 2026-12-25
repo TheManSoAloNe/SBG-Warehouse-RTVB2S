@@ -2068,20 +2068,20 @@
       const details = state.scanBuffer.map((s) => ({
         cartonId: state.currentCarton.id,
         ชื่องานId: state.currentJob.id,
-        sku: s.sku,
+        sku: s.sku || s.barcode || '',
         name: s.name || '',
-        barcode: s.barcode,
-        qty: s.qty,
+        barcode: s.barcode || '',
+        qty: Number(s.qty || 0),
         createdAt: nowValue(),
       }));
       const logs = state.scanBuffer.map((s) => ({
         ชื่องานId: state.currentJob.id,
-        cartonNo: state.currentCarton.cartonNo,
-        barcode: s.barcode,
-        qty: s.qty,
-        mode: s.mode,
-        userId: state.currentUser.id,
-        userName: state.currentUser.name,
+        cartonNo: state.currentCarton.cartonNo || '',
+        barcode: s.barcode || '',
+        qty: Number(s.qty || 0),
+        mode: s.mode || state.sbcMode || 'scanonly',
+        userId: (state.currentUser && state.currentUser.id) || '',
+        userName: (state.currentUser && state.currentUser.name) || '',
         createdAt: nowValue(),
       }));
 
@@ -3715,7 +3715,13 @@
       if (isDraft && Array.isArray(carton.draftItems) && carton.draftItems.length) {
         items = carton.draftItems.map((d) => {
           const meta = resolveItemMeta(d);
-          return { barcode: meta.barcode, name: meta.name, sku: meta.sku, qty: Number(d.qty || 1) };
+          return Object.assign({}, d, {
+            barcode: meta.barcode,
+            name: meta.name,
+            sku: meta.sku,
+            qty: Number(d.qty || 1),
+            mode: d.mode || state.sbcMode || 'scanonly',
+          });
         });
       } else {
         const allDetails = await DB.getAll(COLLECTIONS.CARTON_DETAILS);
@@ -3939,10 +3945,17 @@
           totalSku,
           totalQty,
           draftItems: state.reopenEditItems.map((s) => ({
-            barcode: s.barcode,
-            sku: s.sku || '',
+            barcode: s.barcode || '',
+            sku: s.sku || s.barcode || '',
             name: s.name || '',
+            imageUrl: s.imageUrl || '',
             qty: Number(s.qty || 1),
+            scanCount: Number(s.scanCount || 1),
+            mode: s.mode || state.sbcMode || 'scanonly',
+            userId: s.userId || (state.currentUser && state.currentUser.id) || '',
+            userName: s.userName || (state.currentUser && state.currentUser.name) || '',
+            ts: s.ts || Date.now(),
+            scanId: s.scanId || (((state.currentUser && state.currentUser.id) || 'edit') + '_' + Date.now() + '_' + Math.random().toString(36).slice(2)),
           })),
           lastReopenEditAt: nowValue(),
           lastReopenEditBy: state.currentUser ? state.currentUser.name : '-',
